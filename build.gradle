@@ -1,0 +1,89 @@
+plugins {
+    id 'java'
+}
+
+group = 'org.moddedmite'
+version = '1.6.4-R196+build.1'
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+repositories {
+    maven { url = 'https://maven.fabricmc.net/' }
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'net.fabricmc:mapping-io:0.7.1'
+    implementation 'net.fabricmc:tiny-remapper:0.9.0'
+    implementation 'org.ow2.asm:asm-commons:9.9.1'
+    runtimeOnly 'org.ow2.asm:asm-util:9.9.1'
+}
+
+def game = file(providers.gradleProperty('miteJar').getOrElse('../FishModLoader/build/mite-patcher/1.6.4-MITE.jar'))
+def reference = file(providers.gradleProperty('mcpJar').getOrElse('../FishModLoader/build/generated/mite/1.6.4-MITE.jar'))
+def output = layout.buildDirectory.dir('mappings')
+
+def generate = tasks.register('generateMappings', JavaExec) {
+    group = 'mapping'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'dev.mite.mappings.Generator'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    maxHeapSize = '2g'
+    inputs.dir('mappings')
+    inputs.files(game, reference)
+    outputs.dir(output)
+    args file('mappings'), game, reference, output.get().asFile, temporaryDir
+}
+
+['intermediary', 'yarn'].each { mapping ->
+    def archive = tasks.register(mapping + 'Jar', Jar) {
+        dependsOn generate
+        archiveBaseName = mapping
+        archiveClassifier = 'v2'
+        if (mapping == 'intermediary') archiveVersion = '1.6.4-R196'
+        from(output.map { it.file(mapping + '.tiny') }) {
+            into 'mappings'
+            rename { 'mappings.tiny' }
+        }
+    }
+    tasks.assemble { dependsOn archive }
+}
+
+tasks.jar { enabled = false }
+
+// A reversible map can still contain the wrong developer names. Check the packaged API too.
+def verify = tasks.register('verifyMappings') {
+    group = 'verification'
+    def first = tasks.named('intermediaryJar', Jar).flatMap { it.archiveFile }
+    def second = tasks.named('yarnJar', Jar).flatMap { it.archiveFile }
+    inputs.files(first, second)
+    doLast {
+        def readTiny = { artifact ->
+            new java.util.zip.ZipFile(artifact.get().asFile).withCloseable { zip ->
+                assert zip.entries().findAll { !it.directory }*.name.sort() == ['META-INF/MANIFEST.MF', 'mappings/mappings.tiny']
+                zip.getInputStream(zip.getEntry('mappings/mappings.tiny')).getText('UTF-8').readLines()
+            }
+        }
+        def runtime = readTiny(first)
+        def dev = readTiny(second)
+        assert runtime.first() == 'tiny\t2\t0\tofficial\tintermediary'
+        assert dev.first() == 'tiny\t2\t0\tintermediary\tnamed'
+        assert runtime.count { it.startsWith('c\t') } == 1868
+        assert dev.count { it.startsWith('c\t') } == 1868
+        assert runtime.contains('c\tatv\tnet/minecraft/Minecraft')
+        assert dev.contains('c\tnet/minecraft/BlockBedrock\tnet/minecraft/BlockBedrock')
+        assert dev.contains('c\tnet/minecraft/EntityPlayer\tnet/minecraft/entity/player/PlayerEntity')
+        def checkMethod = { owner, target, method ->
+            def index = dev.indexOf("c\t$owner\t$target".toString())
+            assert index >= 0
+            assert dev.drop(index + 1).takeWhile { it.startsWith('\t') }.contains('\tm\t' + method)
+        }
+        checkMethod('net/minecraft/Minecraft', 'net/minecraft/client/MinecraftClient',
+                '()Lnet/minecraft/Minecraft;\tgetMinecraft\tgetInstance')
+        checkMethod('net/minecraft/server/MinecraftServer', 'net/minecraft/server/MinecraftServer',
+                '(I)Lnet/minecraft/WorldServer;\tworldServerForDimension\tgetWorld')
+        checkMethod('net/minecraft/ICommandSender', 'net/minecraft/command/CommandSource',
+                '()Lnet/minecraft/World;\tgetEntityWorld\tgetCommandWorld')
+    }
+}
+tasks.check { dependsOn verify }

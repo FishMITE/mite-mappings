@@ -1,0 +1,3 @@
+tiny	2	0	intermediary	named
+c	net/minecraft/ICommandSender	net/minecraft/command/CommandSource
+	m	()Lnet/minecraft/World;	getEntityWorld	getCommandWorld
