@@ -2,35 +2,36 @@
 
 生成、校验和打包 Minecraft 1.6.4 的 **MITE R196 和 R195** Tiny v2 映射。
 
-## 在 Mod 项目中使用
-以 R196 为例，在 `build.gradle` 的 `dependencies` 中只保留以下两条声明中的一条。
+## 在模组项目中使用
+
+以 MITE R196 为例，在 Fish Loom 项目的 `build.gradle` 中选择一条映射依赖。
 
 ```groovy
-// fish4 mcp-mapping
-mappings "org.moddedmite:intermediary:196:v2"
+dependencies {
+    // 使用 MCP 运行时名称
+    mappings "org.moddedmite:intermediary:196:v2"
 
-// fish3 mcp-mapping
-//mappings "org.moddedmite:intermediary:196:v2"
-// Yarn mapping
-//mappings "org.moddedmite:yarn:196+build.1:v2"
+    // 如需 Yarn 开发名称，注释上一条依赖并启用下一条
+    // mappings "org.moddedmite:yarn:196+build.1:v2"
+}
 ```
 
-切换后在 **Mod 项目**中运行 `./gradlew genSources`，再刷新 IDE 的 Gradle 项目。
+切换后，在模组项目中运行 `./gradlew genSources`，再刷新 IDE 中的 Gradle 项目。
 
 ## 从源码构建 R196 映射
 
-安装 **JDK 25**
+构建工具使用 **JDK 21**。
 
 ### 1. 准备两份游戏 JAR
 
-自行准备同一版本的两份文件。
-   mite.jar    # 已合成 MITE R196 补丁、仍使用原始混淆名的游戏
-   mcp.jar     # 同一份游戏经 MCP 重映射后的参考文件
+两份文件应来自同一版本的游戏。
 
+- `mite.jar` 是已合成 MITE R196 补丁、保留原始混淆名的游戏文件。
+- `mcp.jar` 是同一份游戏经 MCP 重映射后的参考文件。
 
-使用Gradle参数控制：
+可通过 Gradle 参数指定文件路径。
 
-| 参数 | Fish产物 |
+| 参数 | 默认路径 |
 | --- | --- |
 | `-PmiteJar` | `../FishModLoader/build/mite-patcher/1.6.4-MITE.jar` |
 | `-PmcpJar` | `../FishModLoader/build/generated/mite/1.6.4-MITE.jar` |
@@ -101,3 +102,7 @@ R195 的输出位于 `build/195/`，目录结构与 R196 相同。对应坐标�
 | `stageMappingsPublication` | 执行测试发布并校验制品，在 `build/distributions/` 暂存两个映射包、POM 和 `SHA256SUMS` |
 
 只修改 Yarn 开发名时，递增 [gradle.properties](gradle.properties) 中的 `yarnBuild`，保留 `gameVersion`。暂存任务会检查 Intermediary 摘要，防止更改已发布的运行时名称。
+
+## 许可证
+
+本项目采用 [MIT 许可证](LICENSE)。第三方内容保留各自的许可条款。
