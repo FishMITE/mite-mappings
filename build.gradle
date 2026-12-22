@@ -4,8 +4,11 @@ plugins {
 }
 
 group = 'org.moddedmite'
-def gameVersion = 'MITE-196'
-def yarnBuild = 1
+def gameVersion = providers.gradleProperty('gameVersion').get()
+def yarnBuild = providers.gradleProperty('yarnBuild').get()
+if (gameVersion != 'MITE-196' || !(yarnBuild ==~ /[1-9][0-9]*/)) {
+    throw new GradleException('Expected gameVersion=MITE-196 and a positive decimal yarnBuild')
+}
 version = "${gameVersion}+build.${yarnBuild}".toString()
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
@@ -76,24 +79,33 @@ def verify = tasks.register('verifyMappings') {
     group = 'verification'
     def first = tasks.named('intermediaryJar', Jar).flatMap { it.archiveFile }
     def second = tasks.named('yarnJar', Jar).flatMap { it.archiveFile }
-    inputs.files(first, second)
+    def generated = output.get().asFile
+    inputs.files(first, second, new File(generated, 'intermediary.tiny'), new File(generated, 'yarn.tiny'))
     doLast {
         assert first.get().asFile.name == "intermediary-${gameVersion}-v2.jar"
         assert second.get().asFile.name == "yarn-${gameVersion}+build.${yarnBuild}-v2.jar"
-        def readTiny = { artifact ->
+        def readTiny = { artifact, layer ->
             new java.util.zip.ZipFile(artifact.get().asFile).withCloseable { zip ->
                 def manifest = new java.util.jar.Manifest(zip.getInputStream(zip.getEntry('META-INF/MANIFEST.MF')))
                 assert manifest.mainAttributes.getValue('Minecraft-Version-Id') == gameVersion
                 assert zip.entries().findAll { !it.directory }*.name.sort() == ['META-INF/MANIFEST.MF', 'mappings/mappings.tiny']
-                zip.getInputStream(zip.getEntry('mappings/mappings.tiny')).getText('UTF-8').readLines()
+                def bytes = zip.getInputStream(zip.getEntry('mappings/mappings.tiny')).bytes
+                assert Arrays.equals(bytes, new File(generated, layer + '.tiny').bytes) : "Unexpected packaged $layer mappings"
+                new String(bytes, 'UTF-8').readLines()
             }
         }
-        def runtime = readTiny(first)
-        def dev = readTiny(second)
+        def runtime = readTiny(first, 'intermediary')
+        def dev = readTiny(second, 'yarn')
         assert runtime.first() == 'tiny\t2\t0\tofficial\tintermediary'
         assert dev.first() == 'tiny\t2\t0\tintermediary\tnamed'
         assert runtime.count { it.startsWith('c\t') } == 1868
         assert dev.count { it.startsWith('c\t') } == 1868
+        def classes = { lines, column ->
+            lines.findAll { it.startsWith('c\t') }.collect { it.split('\t')[column] }.toSet()
+        }
+        def mcp = classes(runtime, 2)
+        assert mcp.size() == 1868 && mcp == classes(dev, 1)
+        assert classes(runtime, 1).size() == 1868 && classes(dev, 2).size() == 1868
         assert runtime.contains('c\tatv\tnet/minecraft/Minecraft')
         assert dev.contains('c\tnet/minecraft/BlockBedrock\tnet/minecraft/BlockBedrock')
         assert dev.contains('c\tnet/minecraft/EntityPlayer\tnet/minecraft/entity/player/PlayerEntity')
@@ -113,3 +125,5 @@ def verify = tasks.register('verifyMappings') {
 tasks.check { dependsOn verify }
 
 tasks.withType(AbstractPublishToMaven).configureEach { dependsOn verify }
+
+apply from: 'gradle/publication.gradle'

@@ -1,0 +1,116 @@
+name: Verify and publish MITE mappings
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sums: ${{ steps.stage.outputs.sums }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          path: mite-mappings
+
+      - name: Match a manual release tag to the version on main
+        id: version
+        working-directory: mite-mappings
+        run: |
+          game=$(sed -n 's/^gameVersion=//p' gradle.properties)
+          number=$(sed -n 's/^yarnBuild=//p' gradle.properties)
+          [[ "$game" == MITE-196 && "$number" =~ ^[1-9][0-9]*$ ]]
+          version="$game+build.$number"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" == "$version" ]]
+            git merge-base --is-ancestor HEAD origin/main
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Only use the pinned R196 assembly and MCP mapping inputs from FishLoader.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: FishMITE/FishLoader
+          ref: 2831a6e2b6cfcb9d7602c18eb05191d24a60b598
+          persist-credentials: false
+          path: FishModLoader
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+
+      - name: Prepare R196 and compare the MCP snapshot
+        working-directory: FishModLoader
+        run: |
+          cmp src/main/resources/mappings.tiny ../mite-mappings/mappings/mcp.tiny
+          sh gradlew --no-daemon prepareMite verifyMite
+
+      - name: Verify both mapping layers and rehearse a Maven release
+        id: stage
+        working-directory: mite-mappings
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          ./gradlew --no-daemon build stageMappingsPublication
+          (cd build/distributions && sha256sum --check SHA256SUMS)
+          python3 -B .github/scripts/test_publication.py "$VERSION"
+          echo "sums=$(sha256sum build/distributions/SHA256SUMS | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'tag'
+        with:
+          name: mappings-${{ github.sha }}
+          path: mite-mappings/build/distributions/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: maven-release
+    concurrency: moddedmite-mappings-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          server-id: moddedmite
+          server-username: MAVEN_USERNAME
+          server-password: MAVEN_PASSWORD
+      - name: Check tag and recover the verified files from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ needs.verify.outputs.sums }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "mappings-$GITHUB_SHA" -D build/distributions
+          echo "$EXPECTED  build/distributions/SHA256SUMS" | sha256sum --check
+      - name: Publish missing mapping versions only
+        env:
+          MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
+          MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: python3 .github/scripts/publish.py "$VERSION" --publish
