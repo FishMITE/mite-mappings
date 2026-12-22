@@ -30,7 +30,7 @@ jobs:
         run: |
           game=$(sed -n 's/^gameVersion=//p' gradle.properties)
           number=$(sed -n 's/^yarnBuild=//p' gradle.properties)
-          [[ "$game" == MITE-196 && "$number" =~ ^[1-9][0-9]*$ ]]
+          [[ "$game" == 196 && "$number" =~ ^[1-9][0-9]*$ ]]
           version="$game+build.$number"
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF_TYPE" == tag ]]; then
             [[ "$GITHUB_REF_NAME" == "$version" ]]
@@ -38,7 +38,7 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      # Only use the pinned R196 assembly and MCP mapping inputs from FishLoader.
+      # Only use the pinned MITE 196 assembly and MCP mapping inputs from FishLoader.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: FishMITE/FishLoader
@@ -53,7 +53,7 @@ jobs:
             21
             25
 
-      - name: Prepare R196 and compare the MCP snapshot
+      - name: Prepare MITE 196 and compare the MCP snapshot
         working-directory: FishModLoader
         run: |
           cmp src/main/resources/mappings.tiny ../mite-mappings/mappings/mcp.tiny

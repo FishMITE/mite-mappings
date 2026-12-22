@@ -10,11 +10,11 @@ import urllib.parse
 import urllib.request
 
 RELEASES = "https://maven.limingzxc.top/repository/maven-releases/"
-GAME = "MITE-196"
+GAME = "196"
 
 
 def artifacts(version):
-    if not re.fullmatch(r"MITE-196\+build\.[1-9][0-9]*", version):
+    if not re.fullmatch(r"196\+build\.[1-9][0-9]*", version):
         raise ValueError(f"Invalid Yarn release {version}")
     for module, release in (("intermediary", GAME), ("yarn", version)):
         base = f"org/moddedmite/{module}/{release}/{module}-{release}"

@@ -6,9 +6,10 @@ plugins {
 group = 'org.moddedmite'
 def gameVersion = providers.gradleProperty('gameVersion').get()
 def yarnBuild = providers.gradleProperty('yarnBuild').get()
-if (gameVersion != 'MITE-196' || !(yarnBuild ==~ /[1-9][0-9]*/)) {
-    throw new GradleException('Expected gameVersion=MITE-196 and a positive decimal yarnBuild')
+if (!(gameVersion in ['195', '196']) || !(yarnBuild ==~ /[1-9][0-9]*/)) {
+    throw new GradleException('Expected gameVersion=195 or 196 and a positive decimal yarnBuild')
 }
+if (gameVersion == '195') layout.buildDirectory.set(file('build/195'))
 version = "${gameVersion}+build.${yarnBuild}".toString()
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
@@ -25,7 +26,10 @@ dependencies {
     runtimeOnly 'org.ow2.asm:asm-util:9.9.1'
 }
 
-def game = file(providers.gradleProperty('miteJar').getOrElse('../FishModLoader/build/mite-patcher/1.6.4-MITE.jar'))
+def defaultGame = gameVersion == '195' ? '../fish-loom/mite-patcher/build/mite-195.jar' :
+        '../FishModLoader/build/mite-patcher/1.6.4-MITE.jar'
+def game = file(providers.gradleProperty('miteJar').getOrElse(defaultGame))
+def deriveReference = gameVersion == '195' && !providers.gradleProperty('mcpJar').isPresent()
 def reference = file(providers.gradleProperty('mcpJar').getOrElse('../FishModLoader/build/generated/mite/1.6.4-MITE.jar'))
 def output = layout.buildDirectory.dir('mappings')
 
@@ -36,9 +40,18 @@ def generate = tasks.register('generateMappings', JavaExec) {
     javaLauncher = javaToolchains.launcherFor(java.toolchain)
     maxHeapSize = '2g'
     inputs.dir('mappings')
-    inputs.files(game, reference)
+    inputs.file(game)
+    if (!deriveReference) inputs.file(reference)
+    inputs.property('release', gameVersion)
+    doFirst {
+        def expected = gameVersion == '195' ? '136776c462697ecb7043e2e4acac3716ab54d69ef37e51db5dc132af34f5e3bf' :
+                '93b5528d04e667dd6a172fd72d043a0e668c2e4777c31cce5140f0a016090459'
+        if (HexFormat.of().formatHex(java.security.MessageDigest.getInstance('SHA-256').digest(game.bytes)) != expected) {
+            throw new GradleException("Expected MITE $gameVersion game JAR")
+        }
+    }
     outputs.dir(output)
-    args file('mappings'), game, reference, output.get().asFile, temporaryDir
+    args file('mappings'), game, (deriveReference ? '-' : reference), output.get().asFile, temporaryDir
 }
 
 publishing {
@@ -57,6 +70,10 @@ publishing {
         archiveClassifier = 'v2'
         archiveVersion = mappingVersion
         manifest.attributes('Minecraft-Version-Id': gameVersion)
+        if (mapping == 'intermediary') {
+            // The loader needs the original MCP rows, including entries filtered by the generator.
+            from('mappings/mcp.tiny') { into 'mappings' }
+        }
         from(output.map { it.file(mapping + '.tiny') }) {
             into 'mappings'
             rename { 'mappings.tiny' }
@@ -80,7 +97,8 @@ def verify = tasks.register('verifyMappings') {
     def first = tasks.named('intermediaryJar', Jar).flatMap { it.archiveFile }
     def second = tasks.named('yarnJar', Jar).flatMap { it.archiveFile }
     def generated = output.get().asFile
-    inputs.files(first, second, new File(generated, 'intermediary.tiny'), new File(generated, 'yarn.tiny'))
+    def snapshot = file('mappings/mcp.tiny')
+    inputs.files(first, second, snapshot, new File(generated, 'intermediary.tiny'), new File(generated, 'yarn.tiny'))
     doLast {
         assert first.get().asFile.name == "intermediary-${gameVersion}-v2.jar"
         assert second.get().asFile.name == "yarn-${gameVersion}+build.${yarnBuild}-v2.jar"
@@ -88,7 +106,15 @@ def verify = tasks.register('verifyMappings') {
             new java.util.zip.ZipFile(artifact.get().asFile).withCloseable { zip ->
                 def manifest = new java.util.jar.Manifest(zip.getInputStream(zip.getEntry('META-INF/MANIFEST.MF')))
                 assert manifest.mainAttributes.getValue('Minecraft-Version-Id') == gameVersion
-                assert zip.entries().findAll { !it.directory }*.name.sort() == ['META-INF/MANIFEST.MF', 'mappings/mappings.tiny']
+                def expected = ['META-INF/MANIFEST.MF', 'mappings/mappings.tiny']
+                if (layer == 'intermediary') {
+                    expected.add('mappings/mcp.tiny')
+                    def raw = zip.getInputStream(zip.getEntry('mappings/mcp.tiny')).bytes
+                    assert Arrays.equals(raw, snapshot.bytes)
+                    assert HexFormat.of().formatHex(java.security.MessageDigest.getInstance('SHA-256').digest(raw)) ==
+                            '7f7b57a17174aeffd52ef68419c8ed28575a137dba279271eabb70f6c2198aba'
+                }
+                assert zip.entries().findAll { !it.directory }*.name.sort() == expected.sort()
                 def bytes = zip.getInputStream(zip.getEntry('mappings/mappings.tiny')).bytes
                 assert Arrays.equals(bytes, new File(generated, layer + '.tiny').bytes) : "Unexpected packaged $layer mappings"
                 new String(bytes, 'UTF-8').readLines()

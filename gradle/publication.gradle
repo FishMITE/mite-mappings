@@ -29,9 +29,10 @@ tasks.register('stageMappingsPublication', Sync) {
     into staged
 
     doFirst {
-        // The R196 MCP ABI must stay fixed even when Yarn is revised.
-        if (sha256(intermediary) != '114590161a1b7734b7da3b5d6396eae9206cf2d2396229ee9fd4f4cb299bfc4b') {
-            throw new GradleException('MITE-196 intermediary has changed. Do not replace its published MCP names.')
+        // Each release’s MCP ABI must stay fixed even when Yarn is revised.
+        def expected = game == '195' ? 'd4d8b2743a56d9e6dce792ae15e78ceebb554ab1f35a114267d43d4c2707ebbf' : '114590161a1b7734b7da3b5d6396eae9206cf2d2396229ee9fd4f4cb299bfc4b'
+        if (sha256(intermediary) != expected) {
+            throw new GradleException('MITE intermediary has changed. Do not replace its published MCP names.')
         }
         paths.each { module, base ->
             def pom = new XmlSlurper().parse(new File(repository, base + '.pom'))

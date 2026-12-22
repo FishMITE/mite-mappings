@@ -11,7 +11,7 @@ public final class Generator {
     private final Tiny named = new Tiny();
 
     public static void main(String[] args) throws IOException {
-        new Generator().generate(Path.of(args[0]), Path.of(args[1]), Path.of(args[2]),
+        new Generator().generate(Path.of(args[0]), Path.of(args[1]), "-".equals(args[2]) ? null : Path.of(args[2]),
                 Path.of(args[3]), Path.of(args[4]));
     }
 
@@ -23,10 +23,12 @@ public final class Generator {
         var yarn = Tiny.read(inputs.resolve("yarn_mite_fix.tiny"), "official", "named");
         var bridge = Tiny.read(inputs.resolve("mcpToyarn.tiny"), "mcp", "yarn");
         var game = Game.read(original);
-        var runtime = Game.read(reference);
         Path derived = tmp.resolve("derived.jar");
-        var resolved = game.remap(original, rules, "official", "named", derived);
-        runtime.verify(Game.read(derived), "FishLoader MCP");
+        Path snapshot = reference == null ? tmp.resolve("reference.jar") : derived;
+        var resolved = game.remap(original, rules, "official", "named", snapshot);
+        if (reference == null) reference = snapshot;
+        var runtime = Game.read(reference);
+        if (!reference.equals(snapshot)) runtime.verify(Game.read(snapshot), "FishLoader MCP");
         merge(game, mcp, yarn, bridge, resolved);
         applyOverrides(Tiny.read(inputs.resolve("overrides.tiny"), "intermediary", "named"), runtime);
         Files.write(out.resolve("audit.tsv"), report);
