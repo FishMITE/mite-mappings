@@ -1,6 +1,6 @@
 # mite-mappings
 
-为 MITE 1.6.4 R196 生成 Tiny v2 映射。FishLoader 4.0.0 的 MCP 运行时名称对应 Loom 的 `intermediary`，Yarn 开发名称对应 `named`。
+为 `MITE-196`（Minecraft 1.6.4，MITE R196）生成 Tiny v2 映射。FishLoader 4.0.0 的 MCP 运行时名称对应 Loom 的 `intermediary`，Yarn 开发名称对应 `named`。
 
 ## 构建
 
@@ -21,13 +21,31 @@
 
 ## 产物
 
+游戏版本统一写作 `MITE-196`。Intermediary 使用游戏版本，Yarn 额外带有映射构建号。更新开发名称时递增 `build.gradle` 中的 `yarnBuild`。安装包仍使用原有版本 `1.6.4-R196`。
+
+| 本地文件 | Maven 坐标 |
+| --- | --- |
+| `build/libs/intermediary-MITE-196-v2.jar` | `org.moddedmite:intermediary:MITE-196:v2` |
+| `build/libs/yarn-MITE-196+build.1-v2.jar` | `org.moddedmite:yarn:MITE-196+build.1:v2` |
+
+两个映射包各含 `mappings/mappings.tiny` 和清单。构建还会生成以下文件。
+
 | 文件 | 内容 |
 | --- | --- |
 | `build/mappings/intermediary.tiny` | official → intermediary |
 | `build/mappings/yarn.tiny` | intermediary → named，使用完整 MCP 包名及描述符 |
 | `build/mappings/merged.tiny` | official → intermediary、named 三列映射 |
 | `build/mappings/audit.tsv` | 优先级选择、回退、覆盖规则、未匹配条目 |
-| `build/libs/*-v2.jar` | 两份独立映射包，各含 `mappings/mappings.tiny` 和清单 |
+
+## 发布到本地测试仓库
+
+使用 JDK 21 执行以下命令。构建会先校验两个 Tiny v2 包，再把带有 `v2` 分类器的 Jar 和各自的 POM 写入 `build/test-maven`。
+
+```sh
+./gradlew build publishAllPublicationsToTestRepository
+```
+
+Fish Loom 的集成测试默认读取这个仓库。`clean` 后需要重新发布。也可以用 `publishToMavenLocal` 写入本机 Maven 仓库。发布内容不含游戏 Jar、生成器及其依赖。清单中的 `Minecraft-Version-Id` 记录游戏版本。已发布的 Intermediary 应保持不变，更新 Yarn 时只递增 `yarnBuild`。
 
 ## 输入与维护
 
@@ -41,4 +59,4 @@
 
 `generateMappings` 复现 FishLoader 的 MCP 端，比较生成的 intermediary 与参照 Jar，验证 MCP → Yarn → MCP 往返以及 official → named 直达和两步转换的一致性。比对覆盖类名、声明的字段和方法签名、方法体中按顺序出现的普通字段及方法指令引用。任何差异都会使构建失败。
 
-`verifyMappings` 另外检查两个产物中的文件、命名空间、类数量和关键 API 名称。运行 `./gradlew check` 可执行全部校验。此阶段不验证分包后的访问权限、反射字符串、Mixin 或客户端启动。
+`verifyMappings` 另外检查两个产物的文件名、包内文件、命名空间、类数量和关键 API 名称。运行 `./gradlew check` 可执行全部校验。此阶段不验证分包后的访问权限、反射字符串、Mixin 或客户端启动。

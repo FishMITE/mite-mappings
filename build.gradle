@@ -1,9 +1,12 @@
 plugins {
     id 'java'
+    id 'maven-publish'
 }
 
 group = 'org.moddedmite'
-version = '1.6.4-R196+build.1'
+def gameVersion = 'MITE-196'
+def yarnBuild = 1
+version = "${gameVersion}+build.${yarnBuild}".toString()
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
@@ -35,18 +38,35 @@ def generate = tasks.register('generateMappings', JavaExec) {
     args file('mappings'), game, reference, output.get().asFile, temporaryDir
 }
 
-['intermediary', 'yarn'].each { mapping ->
+publishing {
+    repositories {
+        maven {
+            name = 'test'
+            url = layout.buildDirectory.dir('test-maven')
+        }
+    }
+}
+
+[intermediary: gameVersion, yarn: project.version].each { mapping, mappingVersion ->
     def archive = tasks.register(mapping + 'Jar', Jar) {
         dependsOn generate
         archiveBaseName = mapping
         archiveClassifier = 'v2'
-        if (mapping == 'intermediary') archiveVersion = '1.6.4-R196'
+        archiveVersion = mappingVersion
+        manifest.attributes('Minecraft-Version-Id': gameVersion)
         from(output.map { it.file(mapping + '.tiny') }) {
             into 'mappings'
             rename { 'mappings.tiny' }
         }
     }
     tasks.assemble { dependsOn archive }
+
+    // Publish just the classified Tiny archive, without the generator or its dependencies.
+    publishing.publications.create(mapping, MavenPublication) {
+        artifactId = mapping
+        version = mappingVersion
+        artifact(archive)
+    }
 }
 
 tasks.jar { enabled = false }
@@ -58,8 +78,12 @@ def verify = tasks.register('verifyMappings') {
     def second = tasks.named('yarnJar', Jar).flatMap { it.archiveFile }
     inputs.files(first, second)
     doLast {
+        assert first.get().asFile.name == "intermediary-${gameVersion}-v2.jar"
+        assert second.get().asFile.name == "yarn-${gameVersion}+build.${yarnBuild}-v2.jar"
         def readTiny = { artifact ->
             new java.util.zip.ZipFile(artifact.get().asFile).withCloseable { zip ->
+                def manifest = new java.util.jar.Manifest(zip.getInputStream(zip.getEntry('META-INF/MANIFEST.MF')))
+                assert manifest.mainAttributes.getValue('Minecraft-Version-Id') == gameVersion
                 assert zip.entries().findAll { !it.directory }*.name.sort() == ['META-INF/MANIFEST.MF', 'mappings/mappings.tiny']
                 zip.getInputStream(zip.getEntry('mappings/mappings.tiny')).getText('UTF-8').readLines()
             }
@@ -87,3 +111,5 @@ def verify = tasks.register('verifyMappings') {
     }
 }
 tasks.check { dependsOn verify }
+
+tasks.withType(AbstractPublishToMaven).configureEach { dependsOn verify }
