@@ -54,16 +54,29 @@ public final class Generator {
         development.verify(Game.read(derived), "Yarn");
         development.remap(dev, second, "named", "intermediary", derived);
         runtime.verify(Game.read(derived), "Round trip");
-        // Development names default to the exact runtime ABI, including MITE additions.
+        // Package changes apply only to named classes. Member descriptors use intermediary owners.
+        var targets = new HashMap<String, String>();
+        for (String line : Files.readAllLines(inputs.resolve("mcp-packages.tsv"))) {
+            String[] row = line.split("\t");
+            if (row.length != 2 && row.length != 3) throw new IOException("Invalid MCP package row: " + line);
+            String simpleName = row.length == 3 ? row[2] : row[0];
+            Tiny.add(targets, row[0], row[1] + "/" + simpleName);
+        }
         var mcpDev = new Tiny();
-        intermediary.classes.values().forEach(name -> Tiny.add(mcpDev.classes, name, name));
+        for (String owner : intermediary.classes.values()) {
+            String name = owner.substring(owner.lastIndexOf('/') + 1);
+            String target = Objects.requireNonNull(targets.get(name), "Missing MCP package for " + owner);
+            Tiny.add(mcpDev.classes, owner, target);
+        }
         for (var key : intermediary.members.keySet()) {
             var member = resolved.get(key);
             Tiny.add(mcpDev.members, member, member.name());
         }
         Path direct = tmp.resolve("mcp-dev.tiny");
         mcpDev.write(direct, "intermediary", "named");
-        runtime.remap(reference, direct, "intermediary", "named", derived);
+        Path packaged = tmp.resolve("mcp-dev.jar");
+        runtime.remap(reference, direct, "intermediary", "named", packaged);
+        Game.read(packaged).remap(packaged, direct, "named", "intermediary", derived);
         runtime.verify(Game.read(derived), "MCP development");
         Path merged = tmp.resolve("merged.tiny");
         writeMerged(merged, game, resolved);

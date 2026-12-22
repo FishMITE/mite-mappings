@@ -46,6 +46,11 @@ def convert(conf, directory):
     source = (directory / "merged.tiny").read_text().splitlines()
     if source[0] != "tiny\t2\t0\tofficial\tintermediary\tnamed":
         raise ValueError("Expected MITE merged.tiny")
+    targets = {}
+    for line in (directory / "mcp-dev.tiny").read_text().splitlines():
+        if line.startswith("c\t"):
+            _, src, dst = line.split("\t")
+            targets[src] = dst
     classes = {}
     for line in source:
         if line.startswith("c\t"):
@@ -56,7 +61,7 @@ def convert(conf, directory):
         p = line.split("\t")
         if p[0] == "c":
             owner = p[1]
-            output.append(f"c\t{p[2]}\t{p[2]}")
+            output.append(f"c\t{p[2]}\t{targets[p[2]]}")
         elif p[1] in ("f", "m"):
             _, kind, desc, obf, name, _ = p
             mapped = re.sub(r"L([^;]+);", lambda m: "L" + classes.get(m[1], m[1]) + ";", desc)

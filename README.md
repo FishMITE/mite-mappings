@@ -6,7 +6,9 @@
 
 默认使用 MCP 名称。Fish Loom 可直接声明 `mappings "org.moddedmite:intermediary:196:v2"`，新版插件省略映射依赖也会选择 MCP。要使用 Yarn，显式声明 `mappings "org.moddedmite:yarn:196+build.1:v2"`。源码、Mixin 和访问规则须使用同一套命名。
 
-`generateMappings` 生成 `build/mappings/mcp-dev.tiny`（Tiny v2，intermediary → named），并校验转换后的类和成员与运行时一致。`snapshots/mcp-195.tiny` 和 `snapshots/mcp-196.tiny` 保存对应版本的基础映射，`verifyMappings` 逐字节检查快照。已有的 Yarn、merged 和发布坐标保持不变。
+`generateMappings` 生成 `build/mappings/mcp-dev.tiny`（Tiny v2，intermediary → named），按 `mappings/mcp-packages.tsv` 分包，默认保留 MCP 简名及成员名称，并验证往返转换后的类、成员与运行时一致。`snapshots/mcp-195.tiny` 和 `snapshots/mcp-196.tiny` 保存对应版本的基础映射，`verifyMappings` 逐字节检查快照。已有的 Yarn、merged 和发布坐标保持不变。
+
+分包表第三列可指定开发类名。`chk` 和 `siz` 分别使用人工命名的 `net.minecraft.mite.MITEChecksum` 和 `net.minecraft.mite.MITESize`。这两个别名来自缩写，具体用途未经证实，字段及运行时名称不变。
 
 如有可用的本地 MCP 8.11 数据，构建后可用 Python 3 导入 1.6.4 客户端注释和参数名。
 
@@ -16,7 +18,18 @@ python3 import_mcp.py /path/to/mcp811/conf
 python3 import_mcp.py /path/to/mcp811/conf build/195/mappings
 ```
 
-脚本根据 merged.tiny 中的混淆类名、成员名、方法描述符和 MCP 名称匹配 client.srg、CSV 与 joined.exc，保留 MITE 的命名。字段 SRG 不含类型。结果写入同目录的 mcp811.tiny。支持本地映射的 Fish Loom 可传入 `-PfishMcpTiny=/absolute/path/to/mcp811.tiny`。本地文件不参与 Maven 发布，请遵守所用数据的许可。
+脚本根据 merged.tiny 中的混淆类名、成员名、方法描述符和 MCP 名称匹配 client.srg、CSV 与 joined.exc，保留 MITE 的命名。字段 SRG 不含类型。结果写入同目录的 mcp811.tiny。支持本地映射的 Fish Loom 可传入 `-PfishMcpTiny=/absolute/path/to/mcp811.tiny`。常规 Yarn 发布不会包含本地文件。
+
+### 分包版 MCP 候选包
+
+使用 JDK 21，传入 MCP 8.11 的 conf 路径。以下任务只生成本地 Maven 目录及校验文件，不会上传。
+
+```sh
+./gradlew stageMcpPublication -PmcpConf=/path/to/mcp811/conf
+./gradlew stageMcpPublication -PmcpConf=/path/to/mcp811/conf -PgameVersion=195
+```
+
+196 的输出为 `build/mcp-publication`，195 的输出为 `build/195/mcp-publication`。支持分包版的 Fish Loom 使用 `mappings "org.moddedmite:mcp:196+build.1:v2"`，195 使用对应版本。仓库还需要同版本的 intermediary。后续独立递增 `-PmcpBuild=2`，无需修改 Yarn 版本。
 
 ## 构建
 

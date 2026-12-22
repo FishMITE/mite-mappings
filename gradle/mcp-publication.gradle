@@ -1,0 +1,73 @@
+// Keep MCP candidates independent of the existing Yarn and intermediary release.
+def game = providers.gradleProperty('gameVersion').get()
+def number = providers.gradleProperty('mcpBuild').getOrElse('1')
+if (!(number ==~ /[1-9][0-9]*/)) throw new GradleException('Expected a positive mcpBuild')
+def release = "${game}+build.${number}".toString()
+def conf = providers.gradleProperty('mcpConf')
+def mappings = layout.buildDirectory.dir('mappings')
+def converted = layout.buildDirectory.dir('mcp-input')
+def prepare = tasks.register('prepareMcpInput', Copy) {
+    dependsOn 'verifyMappings'
+    from(mappings) { include 'merged.tiny', 'mcp-dev.tiny' }
+    into converted
+}
+def tiny = converted.map { it.file('mcp811.tiny') }
+def convert = tasks.register('importMcp811', Exec) {
+    dependsOn prepare
+    inputs.file('import_mcp.py')
+    inputs.file(converted.map { it.file('mcp-dev.tiny') })
+    inputs.file(converted.map { it.file('merged.tiny') })
+    inputs.files(conf.map { root -> ['fields.csv','methods.csv','params.csv','client.srg','joined.exc'].collect { new File(root, it) } })
+    outputs.file(tiny)
+    commandLine 'python3', 'import_mcp.py', conf.get(), converted.get().asFile
+}
+def archive = tasks.register('mcpDevJar', Jar) {
+    dependsOn convert
+    archiveBaseName = 'mcp'
+    archiveClassifier = 'v2'
+    archiveVersion = release
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    manifest.attributes('Minecraft-Version-Id': game)
+    from(tiny) {
+        into 'mappings'
+        rename { 'mappings.tiny' }
+    }
+}
+def stage = layout.buildDirectory.dir('mcp-publication')
+tasks.register('stageMcpPublication', Sync) {
+    group = 'publishing'
+    dependsOn archive
+    def base = "org/moddedmite/mcp/${release}"
+    into stage
+    from(archive) { into base }
+    inputs.property('release', release)
+    doLast {
+        def root = stage.get().asFile
+        def pom = new File(root, "${base}/mcp-${release}.pom")
+        pom.setText("""<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>org.moddedmite</groupId>
+  <artifactId>mcp</artifactId>
+  <version>${release}</version>
+  <packaging>pom</packaging>
+</project>
+""", 'UTF-8')
+        def jar = new File(root, "${base}/mcp-${release}-v2.jar")
+        new java.util.jar.JarFile(jar).withCloseable { zip ->
+            assert zip.manifest.mainAttributes.getValue('Minecraft-Version-Id') == game
+            assert zip.entries().findAll { !it.directory }*.name.sort() == ['META-INF/MANIFEST.MF','mappings/mappings.tiny']
+            def data = zip.getInputStream(zip.getEntry('mappings/mappings.tiny')).bytes
+            assert Arrays.equals(data, tiny.get().asFile.bytes)
+            def lines = new String(data, 'UTF-8').readLines()
+            assert lines.first() == 'tiny\t2\t0\tintermediary\tnamed'
+            assert lines.count { it.startsWith('c\t') } == 1868
+            assert lines.any { it.startsWith('\t\tp\t') }
+            assert lines.any { it.startsWith('\t\tc\t') }
+        }
+        new File(root, 'SHA256SUMS').setText([jar, pom].collect { f ->
+            HexFormat.of().formatHex(java.security.MessageDigest.getInstance('SHA-256').digest(f.bytes)) + "  ${base}/${f.name}\n"
+        }.join(''), 'UTF-8')
+    }
+}

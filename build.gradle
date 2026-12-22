@@ -157,3 +157,5 @@ tasks.check { dependsOn verify }
 tasks.withType(AbstractPublishToMaven).configureEach { dependsOn verify }
 
 apply from: 'gradle/publication.gradle'
+
+apply from: 'gradle/mcp-publication.gradle'
