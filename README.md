@@ -1,94 +1,103 @@
 # mite-mappings
 
-为 MITE 195 和 196（Minecraft 1.6.4）生成 Tiny v2 映射。FishLoader 4.0.1 的 MCP 运行时名称对应 Loom 的 `intermediary`，Yarn 开发名称对应 `named`。
+生成、校验和打包 Minecraft 1.6.4 的 **MITE R196 和 R195** Tiny v2 映射。
 
-## 构建
+## 在 Mod 项目中使用
+以 R196 为例，在 `build.gradle` 的 `dependencies` 中只保留以下两条声明中的一条。
 
-映射生成器使用 JDK 21，FishLoader 使用 JDK 25。将 `JAVA_HOME` 指向 JDK 25，`JAVA21_HOME` 指向 JDK 21。默认按相邻仓库布局查找原始 MITE 196 和 FishLoader 构建的 MCP 端。已有这两份 Jar 时可跳过第一条命令。
+```groovy
+// fish4 mcp-mapping
+mappings "org.moddedmite:intermediary:196:v2"
 
-```sh
-(cd ../FishModLoader && sh gradlew prepareMite verifyMite -PfishMcpBootstrap=../mite-mappings/mappings/mcp.tiny)
-export JAVA_HOME="$JAVA21_HOME"
-./gradlew build stageMappingsPublication
+// fish3 mcp-mapping
+//mappings "org.moddedmite:intermediary:196:v2"
+// Yarn mapping
+//mappings "org.moddedmite:yarn:196+build.1:v2"
 ```
 
-也可以显式指定路径。
+切换后在 **Mod 项目**中运行 `./gradlew genSources`，再刷新 IDE 的 Gradle 项目。
 
-```sh
-./gradlew build -PmiteJar=/path/to/official.jar -PmcpJar=/path/to/mcp.jar
-```
+## 从源码构建 R196 映射
 
-默认路径是 `../FishModLoader/build/mite-patcher/1.6.4-MITE.jar` 与 `../FishModLoader/build/generated/mite/1.6.4-MITE.jar`。游戏 Jar 仅用于校验。发布候选文件在 `build/distributions/`，不要分发游戏 Jar 或整个构建目录。
+安装 **JDK 25**
 
-## MITE 195
+### 1. 准备两份游戏 JAR
 
-先用 Fish Loom 的 mite-patcher 合成原版混淆端。使用 JDK 21 执行以下命令。两个版本共用 MCP 规则，各自按实际字节码生成 Tiny v2。195 默认从 MCP 规则生成参考端，也可通过 `-PmcpJar` 提供独立参考端校验。
+自行准备同一版本的两份文件。
+   mite.jar    # 已合成 MITE R196 补丁、仍使用原始混淆名的游戏
+   mcp.jar     # 同一份游戏经 MCP 重映射后的参考文件
 
-```sh
-./gradlew build stageMappingsPublication -PgameVersion=195 -PmiteJar=/path/to/mite-195.jar
-```
 
-195 的本地仓库位于 `build/195/distributions/`，坐标为 `org.moddedmite:intermediary:195:v2` 和 `org.moddedmite:yarn:195+build.1:v2`。
+使用Gradle参数控制：
 
-## 196 产物
-
-游戏版本统一写作 `196`。Intermediary 使用游戏版本，Yarn 额外带有映射构建号。更新开发名称时递增 [gradle.properties](gradle.properties) 中的正整数 `yarnBuild`。安装包仍使用原有版本 `1.6.4-R196`。
-
-| 本地文件 | Maven 坐标 |
+| 参数 | Fish产物 |
 | --- | --- |
-| `build/libs/intermediary-196-v2.jar` | `org.moddedmite:intermediary:196:v2` |
-| `build/libs/yarn-196+build.1-v2.jar` | `org.moddedmite:yarn:196+build.1:v2` |
+| `-PmiteJar` | `../FishModLoader/build/mite-patcher/1.6.4-MITE.jar` |
+| `-PmcpJar` | `../FishModLoader/build/generated/mite/1.6.4-MITE.jar` |
 
-两个映射包各含 `mappings/mappings.tiny` 和清单。Intermediary 另含 `mappings/mcp.tiny` 原始快照，FishLoader 在构建时校验并提取它。只在首次生成映射的准备步骤中使用 `fishMcpBootstrap`。后续 Loader 构建直接读取本地暂存或已发布的 Maven 制品。构建还会生成以下文件。
+### 2. 构建并校验
+
+```sh
+./gradlew build -PmiteJar=libs/mite.jar -PmcpJar=libs/mcp.jar
+```
+
+执行其他任务时也要带上相同的路径参数。若使用上表中的默认路径，直接运行 `./gradlew build` 即可。
+
+遇到 `Expected MITE 196 game JAR` 时，说明输入文件的 SHA-256 与预期不符。检查 `-PmiteJar` 是否指向合成后的混淆版 R196，排除原版 Minecraft、安装包和已重映射的文件。
+
+### 3. 查看构建结果
+
+默认版本由 [gradle.properties](gradle.properties) 指定。R196、Yarn 构建号 1 对应以下文件。
 
 | 文件 | 内容 |
 | --- | --- |
-| `build/mappings/intermediary.tiny` | official → intermediary |
-| `build/mappings/yarn.tiny` | intermediary → named，使用完整 MCP 包名及描述符 |
-| `build/mappings/merged.tiny` | official → intermediary、named 三列映射 |
-| `build/mappings/audit.tsv` | 优先级选择、回退、覆盖规则、未匹配条目 |
+| `build/libs/intermediary-196-v2.jar` | 运行时映射和 FishLoader 使用的原始 MCP 快照 |
+| `build/libs/yarn-196+build.1-v2.jar` | Yarn 开发映射 |
+| `build/mappings/intermediary.tiny` | 原始混淆名到 MCP 名称 |
+| `build/mappings/yarn.tiny` | MCP 名称到 Yarn 名称 |
+| `build/mappings/merged.tiny` | 包含三个命名空间的合并映射 |
+| `build/mappings/audit.tsv` | 名称来源、回退、覆盖和未匹配条目 |
 
-## 发布到本地测试仓库
+两个 JAR 中的映射入口均为 `mappings/mappings.tiny`。Intermediary 还包含 `mappings/mcp.tiny`。
 
-使用 JDK 21 执行以下命令。构建会先校验两个 Tiny v2 包，再把带有 `v2` 分类器的 Jar 和各自的 POM 写入 `build/test-maven`。
+## 构建 R195 映射
 
-```sh
-./gradlew build publishAllPublicationsToTestRepository
-```
-
-Fish Loom 的集成测试默认读取这个仓库。`clean` 后需要重新发布。也可以用 `publishToMavenLocal` 写入本机 Maven 仓库。发布内容不含游戏 Jar、生成器及其依赖。清单中的 `Minecraft-Version-Id` 记录游戏版本。已发布的 Intermediary 应保持不变，更新 Yarn 时只递增 `yarnBuild`。
-
-## 正式发布与演练
-
-`stageMappingsPublication` 先执行本地测试发布，再对照生成的 Tiny 文件、固定的 MITE 196 Intermediary 摘要和 Maven 坐标检查产物。任务只把这两个版本的 POM 和 `v2` Jar 按 Maven 路径复制到 `build/distributions/`，同时生成 `SHA256SUMS`。生成器、游戏 Jar、合并映射和审计报告均留在本地。
-
-使用 Python 3 和 Maven 3.9，可在上一步构建后演练整个发布过程。第一条命令将两个模块安装到独立的文件仓库。第二条命令使用临时仓库验证首次发布、重复执行、仅增加 Yarn、同版本冲突、缺失文件和校验失败。
+R195 只需提供已合成的混淆版游戏 JAR。省略 `-PmcpJar` 时，生成器会根据仓库中的 MCP 规则生成参考端。也可显式指定 R195 的 MCP 参考文件进行独立校验。
 
 ```sh
-python3 .github/scripts/publish.py 196+build.1 --local-repository build/rehearsal
-python3 -B .github/scripts/test_publication.py 196+build.1
+./gradlew build -PgameVersion=195 -PmiteJar=libs/mite-195.jar
 ```
 
-[GitHub Actions](.github/workflows/mappings.yml) 在推送到 `main`、提交 PR 或手动选择分支时只执行验证和本地演练。CI 通过固定的 FishLoader 提交 `2831a6e` 准备 MITE 196 和 MCP 参照端，逐字节比较内置 MCP 文件与本仓库快照。这个提交仅用于生成校验输入，Mod 开发使用 FishLoader 4.0.1。
+R195 的输出位于 `build/195/`，目录结构与 R196 相同。对应坐标为 `org.moddedmite:intermediary:195:v2` 和 `org.moddedmite:yarn:195+build.1:v2`。
 
-发布目标为 [ModdedMITE Releases](https://maven.limingzxc.top/repository/maven-releases/)。维护者按以下步骤发布。
+## 修改和验证映射
 
-1. 在 GitHub 的 `maven-release` 环境设置 `MAVEN_USERNAME` 和 `MAVEN_PASSWORD`。建议启用环境审批，并在 Maven 仓库端禁止覆盖已发布版本。
-2. 在已合入 `main` 的提交上创建与 Yarn 版本完全相同的标签，例如 `196+build.1`。推送标签不会自动发布。
-3. 手动运行 **Verify and publish MITE mappings** 并选择该标签。工作流核对版本、标签指向和候选文件摘要，使用同次运行中已经验证的文件发布，随后回读核对。
+根据要修改的内容选择 [mappings/](mappings/) 下的文件。
 
-发布前先检查两个模块。若 POM、Jar 均已存在且内容相同，则跳过该模块。同坐标内容不同、只存在一个文件或仓库查询失败都会中止。首次发布后更新 Yarn 时保持 Intermediary 不变，只递增 `yarnBuild`。若上传中断造成单个版本不完整，请先由仓库维护者核对该版本，再重新运行。
+| 文件 | 用途 |
+| --- | --- |
+| `yarn_mite_fix.tiny` | 首选的 Yarn 开发名、参数名和注释 |
+| `mcpToyarn.tiny` | 补充缺失的开发名，使用省略 `net/minecraft/` 的 MCP 类名、MCP 成员名和原始 JVM 描述符 |
+| `overrides.tiny` | 修正已确认的命名冲突，使用完整 MCP 描述符 |
+| `mcp.tiny` | FishLoader 的 MCP 快照，目标列虽标为 `named`，实际表示 MCP 运行时名称 |
 
-## 输入与维护
+修改后执行校验，再查看 `build/mappings/audit.tsv`，确认名称来源和覆盖结果。
 
-- `mappings/mcp.tiny` 是 FishLoader 内置映射的快照。它的目标列虽然叫 named，但表示 MCP。升级 Loader 时重新比较快照与参照 Jar。若 MCP 发生变化，需要先核对运行时兼容性，不能直接覆盖既有 Intermediary。
-- `mappings/yarn_mite_fix.tiny` 提供首选开发名、参数和注释。
-- `mappings/mcpToyarn.tiny` 使用省略 net/minecraft/ 的 MCP 类名、MCP 成员名和原始 JVM 描述符。生成器以实际声明为准，补充 Yarn 缺失的名称，忽略退回原混淆名的候选。相同条目去重，冲突条目报错。
-- `mappings/overrides.tiny` 存放经过验证的例外，使用完整 MCP 描述符。MITE 196 的 ICommandSender.getEntityWorld 映射为 CommandSource.getCommandWorld。使用 getWorld 会与 Entity.getWorld 合并，使用 getEntityWorld 又会与 TileEntity 的 getWorldObj 对应的 Yarn 方法合并。
-- 无开发名时沿用 MCP，重写方法由 Tiny Remapper 传播。省略无变化且没有文档的成员。报告中 undeclared 表示在指定 owner 上没有对应声明，也可能是继承引用或其他版本的签名。
+```sh
+./gradlew check -PmiteJar=libs/mite.jar -PmcpJar=libs/mcp.jar
+```
 
-## 校验
+- `generateMappings` 生成映射，比较 MCP 参考端，验证 MCP 到 Yarn 的往返转换，以及直接转换和分步转换的一致性。
+- `verifyMappings` 检查映射包结构、命名空间、类集合和关键 API 名称。运行 `check` 会执行这两项任务。
 
-`generateMappings` 复现 FishLoader 的 MCP 端，比较生成的 intermediary 与参照 Jar，验证 MCP → Yarn → MCP 往返以及 official → named 直达和两步转换的一致性。比对覆盖类名、声明的字段和方法签名、方法体中按顺序出现的普通字段及方法指令引用。任何差异都会使构建失败。
+找不到开发名时，生成器会沿用 MCP 名称。报告中的 `undeclared` 表示指定类没有直接声明该成员，可继续检查父类和游戏版本。构建校验不覆盖反射、Mixin、访问权限或游戏启动。
 
-`verifyMappings` 另外检查两个产物的文件名、包内文件、命名空间、两层映射之间的完整类名集合、类数量和关键 API 名称。运行 `./gradlew check` 可执行全部校验。此阶段不验证分包后的访问权限、反射字符串、Mixin 或客户端启动。
+## 本地测试和发布
+
+| Gradle 任务 | 结果 |
+| --- | --- |
+| `publishAllPublicationsToTestRepository` | 写入 `build/test-maven/`，供 Fish Loom 集成测试使用，执行 `clean` 后需重新生成 |
+| `publishToMavenLocal` | 安装到本机 Maven 仓库 |
+| `stageMappingsPublication` | 执行测试发布并校验制品，在 `build/distributions/` 暂存两个映射包、POM 和 `SHA256SUMS` |
+
+只修改 Yarn 开发名时，递增 [gradle.properties](gradle.properties) 中的 `yarnBuild`，保留 `gameVersion`。暂存任务会检查 Intermediary 摘要，防止更改已发布的运行时名称。
