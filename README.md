@@ -2,6 +2,22 @@
 
 为 MITE 195 和 196（Minecraft 1.6.4）生成 Tiny v2 映射。FishLoader 4.0.1 的 MCP 运行时名称对应 Loom 的 `intermediary`，Yarn 开发名称对应 `named`。
 
+## 开发映射
+
+默认使用 MCP 名称。Fish Loom 可直接声明 `mappings "org.moddedmite:intermediary:196:v2"`，新版插件省略映射依赖也会选择 MCP。要使用 Yarn，显式声明 `mappings "org.moddedmite:yarn:196+build.1:v2"`。源码、Mixin 和访问规则须使用同一套命名。
+
+`generateMappings` 生成 `build/mappings/mcp-dev.tiny`（Tiny v2，intermediary → named），并校验转换后的类和成员与运行时一致。`snapshots/mcp-195.tiny` 和 `snapshots/mcp-196.tiny` 保存对应版本的基础映射，`verifyMappings` 逐字节检查快照。已有的 Yarn、merged 和发布坐标保持不变。
+
+如有可用的本地 MCP 8.11 数据，构建后可用 Python 3 导入 1.6.4 客户端注释和参数名。
+
+```sh
+python3 import_mcp.py /path/to/mcp811/conf
+# 195 使用独立目录
+python3 import_mcp.py /path/to/mcp811/conf build/195/mappings
+```
+
+脚本根据 merged.tiny 中的混淆类名、成员名、方法描述符和 MCP 名称匹配 client.srg、CSV 与 joined.exc，保留 MITE 的命名。字段 SRG 不含类型。结果写入同目录的 mcp811.tiny。支持本地映射的 Fish Loom 可传入 `-PfishMcpTiny=/absolute/path/to/mcp811.tiny`。本地文件不参与 Maven 发布，请遵守所用数据的许可。
+
 ## 构建
 
 映射生成器使用 JDK 21，FishLoader 使用 JDK 25。将 `JAVA_HOME` 指向 JDK 25，`JAVA21_HOME` 指向 JDK 21。默认按相邻仓库布局查找原始 MITE 196 和 FishLoader 构建的 MCP 端。已有这两份 Jar 时可跳过第一条命令。

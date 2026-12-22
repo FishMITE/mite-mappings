@@ -98,6 +98,9 @@ def verify = tasks.register('verifyMappings') {
     def second = tasks.named('yarnJar', Jar).flatMap { it.archiveFile }
     def generated = output.get().asFile
     def snapshot = file('mappings/mcp.tiny')
+    def mcpDev = new File(generated, 'mcp-dev.tiny')
+    def mcpSnapshot = file("snapshots/mcp-${gameVersion}.tiny")
+    inputs.files(mcpDev, mcpSnapshot)
     inputs.files(first, second, snapshot, new File(generated, 'intermediary.tiny'), new File(generated, 'yarn.tiny'))
     doLast {
         assert first.get().asFile.name == "intermediary-${gameVersion}-v2.jar"
@@ -120,6 +123,7 @@ def verify = tasks.register('verifyMappings') {
                 new String(bytes, 'UTF-8').readLines()
             }
         }
+        assert Arrays.equals(mcpDev.bytes, mcpSnapshot.bytes) : 'MCP development snapshot differs'
         def runtime = readTiny(first, 'intermediary')
         def dev = readTiny(second, 'yarn')
         assert runtime.first() == 'tiny\t2\t0\tofficial\tintermediary'

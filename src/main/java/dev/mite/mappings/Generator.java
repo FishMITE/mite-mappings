@@ -54,11 +54,22 @@ public final class Generator {
         development.verify(Game.read(derived), "Yarn");
         development.remap(dev, second, "named", "intermediary", derived);
         runtime.verify(Game.read(derived), "Round trip");
+        // Development names default to the exact runtime ABI, including MITE additions.
+        var mcpDev = new Tiny();
+        intermediary.classes.values().forEach(name -> Tiny.add(mcpDev.classes, name, name));
+        for (var key : intermediary.members.keySet()) {
+            var member = resolved.get(key);
+            Tiny.add(mcpDev.members, member, member.name());
+        }
+        Path direct = tmp.resolve("mcp-dev.tiny");
+        mcpDev.write(direct, "intermediary", "named");
+        runtime.remap(reference, direct, "intermediary", "named", derived);
+        runtime.verify(Game.read(derived), "MCP development");
         Path merged = tmp.resolve("merged.tiny");
         writeMerged(merged, game, resolved);
         game.remap(original, merged, "official", "named", derived);
         development.verify(Game.read(derived), "Direct official -> named");
-        for (var file : List.of(first, second, merged)) {
+        for (var file : List.of(first, second, merged, direct)) {
             Files.copy(file, out.resolve(file.getFileName()), StandardCopyOption.REPLACE_EXISTING);
         }
         System.out.println("Round trip passed: " + runtime.classes().size() + " classes, "
